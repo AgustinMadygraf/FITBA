@@ -1,0 +1,4 @@
+__pycache__/
+!data/.gitkeep
+data/*.db
+data/*.sql
