@@ -9,10 +9,26 @@ from src.interface_adapters.controllers.report_controller import ReportControlle
 from src.interface_adapters.presenters.table_presenter import TablePresenter
 
 
+def parse_limit_analysis_override(argv: list[str]) -> bool | None:
+    for arg in argv[1:]:
+        if not arg.startswith("--limit-analysis="):
+            continue
+
+        value = arg.split("=", 1)[1].strip().lower()
+        if value in {"true", "1", "yes"}:
+            return True
+        if value in {"false", "0", "no"}:
+            return False
+        raise ValueError("`--limit-analysis` debe ser true o false.")
+
+    return None
+
+
 def main() -> None:
     try:
-        config = load_default_config()
-        repository = SqliteIntervalProductionRepository(config.db_path)
+        limit_analysis_override = parse_limit_analysis_override(sys.argv)
+        config = load_default_config(limit_analysis_override=limit_analysis_override)
+        repository = SqliteIntervalProductionRepository(config.db_path, config.limit_analysis)
         controller = ReportController(repository)
         presenter = TablePresenter()
         monthly_report_presenter = MonthlyReportPresenter(MAX_UNITS_PER_SAMPLE)

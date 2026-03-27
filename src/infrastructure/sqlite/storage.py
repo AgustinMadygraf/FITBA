@@ -9,7 +9,12 @@ from pathlib import Path
 
 from src.entities.monthly_coverage_row import MonthlyCoverageRow
 from src.entities.period_summary import PeriodSummary
-from src.infrastructure.settings.config import MAX_UNITS_PER_SAMPLE
+from src.infrastructure.settings.config import (
+    ANALYSIS_CUTOFF_UNIXTIME,
+    MAX_UNITS_PER_SAMPLE,
+    WORKDAY_RATIO,
+    WORKWEEK_RATIO,
+)
 from src.use_cases.period_services import format_period
 
 
@@ -31,6 +36,12 @@ def period_sql_expr(granularity: str) -> str:
     if granularity == "quarter":
         return "CAST(((CAST(strftime('%m', datetime(unixtime, 'unixepoch')) AS INTEGER) + 2) / 3) AS INTEGER)"
     return "CAST(((CAST(strftime('%m', datetime(unixtime, 'unixepoch')) AS INTEGER) + 1) / 2) AS INTEGER)"
+
+
+def analysis_filter_clause(limit_analysis: bool) -> str:
+    if not limit_analysis:
+        return ""
+    return f"WHERE unixtime <= {ANALYSIS_CUTOFF_UNIXTIME}"
 
 
 def create_table(conn: sqlite3.Connection, rebuild: bool) -> None:
@@ -155,33 +166,39 @@ def estimate_sampling_seconds(conn: sqlite3.Connection) -> int:
     return int(Counter(diffs).most_common(1)[0][0])
 
 
-def create_monthly_coverage_view(conn: sqlite3.Connection, sampling_seconds: int) -> None:
+def create_monthly_coverage_view(
+    conn: sqlite3.Connection,
+    sampling_seconds: int,
+    limit_analysis: bool,
+) -> None:
     cur = conn.cursor()
     cur.execute("DROP VIEW IF EXISTS vw_monthly_coverage")
+    analysis_filter = analysis_filter_clause(limit_analysis)
     cur.execute(
         f"""
         CREATE VIEW vw_monthly_coverage AS
         WITH monthly AS (
             SELECT
                 strftime('%Y-%m', datetime(unixtime, 'unixepoch')) AS month_year,
-                COUNT(DISTINCT unixtime) AS measured_points,
+                COUNT(*) AS measured_points,
                 SUM(COALESCE(HR_COUNTER1, 0)) AS produced_units,
-                COUNT(
-                    DISTINCT CASE
-                        WHEN COALESCE(HR_COUNTER1, 0) > 0 OR COALESCE(HR_COUNTER2, 0) > 0
-                        THEN unixtime
-                        ELSE NULL
+                SUM(
+                    CASE
+                        WHEN COALESCE(HR_COUNTER1, 0) > 150
+                        THEN 1
+                        ELSE 0
                     END
-                ) AS running_points
+                ) AS marcha_points
             FROM intervalproduction
+            {analysis_filter}
             GROUP BY month_year
         ),
         monthly_hours AS (
             SELECT
                 month_year,
                 produced_units,
-                running_points,
-                ROUND((running_points * {sampling_seconds}) / 3600.0, 2) AS horas_en_marcha,
+                marcha_points,
+                ROUND((marcha_points * {sampling_seconds}) / 3600.0, 2) AS horas_en_marcha,
                 ROUND((measured_points * {sampling_seconds}) / 3600.0, 2) AS horas_medidas,
                 ROUND((julianday(month_year || '-01', '+1 month') - julianday(month_year || '-01')) * 24.0, 2) AS horas_totales
             FROM monthly
@@ -190,19 +207,20 @@ def create_monthly_coverage_view(conn: sqlite3.Connection, sampling_seconds: int
             month_year,
             horas_en_marcha,
             horas_medidas,
+            ROUND(horas_medidas * {WORKDAY_RATIO} * {WORKWEEK_RATIO}, 2) AS horas_planificadas_medidas,
             ROUND(
                 CASE
-                    WHEN running_points > 0
-                    THEN (produced_units * 100.0) / (running_points * {MAX_UNITS_PER_SAMPLE})
+                    WHEN marcha_points > 0
+                    THEN (produced_units * 100.0) / (marcha_points * {MAX_UNITS_PER_SAMPLE})
                     ELSE NULL
                 END,
                 2
             ) AS performance,
-            ROUND(horas_totales * (4.0 / 7.0) * (1.0 / 3.0), 2) AS horas_planificadas,
+            ROUND(horas_totales * {WORKWEEK_RATIO} * {WORKDAY_RATIO}, 2) AS horas_planificadas,
             ROUND(
                 CASE
-                    WHEN (horas_medidas * (1.0 / 3.0) * (4.0 / 7.0)) > 0
-                    THEN (horas_en_marcha * 100.0) / (horas_medidas * (1.0 / 3.0) * (4.0 / 7.0))
+                    WHEN (horas_medidas * {WORKDAY_RATIO} * {WORKWEEK_RATIO}) > 0
+                    THEN (horas_en_marcha * 100.0) / (horas_medidas * {WORKDAY_RATIO} * {WORKWEEK_RATIO})
                     ELSE NULL
                 END,
                 2
@@ -230,6 +248,7 @@ def monthly_coverage_rows(conn: sqlite3.Connection) -> list[MonthlyCoverageRow]:
             month_year,
             horas_en_marcha,
             horas_medidas,
+            horas_planificadas_medidas,
             performance,
             dispo_ajustado_4d,
             horas_planificadas,
@@ -254,20 +273,22 @@ def monthly_coverage_rows(conn: sqlite3.Connection) -> list[MonthlyCoverageRow]:
         MonthlyCoverageRow(
             month_year=row[0],
             horas_en_marcha=fmt_hours(row[1]),
-            horas_medidas=fmt_hours(row[2]),
+            horas_calendario_medidas=fmt_hours(row[2]),
+            horas_planificadas_medidas=fmt_hours(row[3]),
             performance="N/A",
-            dispo_ajustado_4d=fmt_pct(row[4]),
-            horas_planificadas=fmt_hours(row[5]),
-            horas_totales=fmt_hours(row[6]),
-            porcentaje_cubierto=fmt_pct(row[7]),
+            dispo_ajustado_4d=fmt_pct(row[5]),
+            horas_planificadas_calendario=fmt_hours(row[6]),
+            horas_totales_calendario=fmt_hours(row[7]),
+            porcentaje_medido=fmt_pct(row[8]),
         )
         for row in rows
     ]
 
 
-def period_summary(conn: sqlite3.Connection, granularity: str) -> list[PeriodSummary]:
+def period_summary(conn: sqlite3.Connection, granularity: str, limit_analysis: bool) -> list[PeriodSummary]:
     sampling_seconds = estimate_sampling_seconds(conn)
     period_expr = period_sql_expr(granularity)
+    analysis_filter = analysis_filter_clause(limit_analysis)
     cur = conn.cursor()
     rows = cur.execute(
         f"""
@@ -283,6 +304,7 @@ def period_summary(conn: sqlite3.Connection, granularity: str) -> list[PeriodSum
             SUM(HR_COUNTER1) AS total_pieces,
             AVG(production_rate) AS avg_production_rate
         FROM intervalproduction
+        {analysis_filter}
         GROUP BY year, period_idx
         ORDER BY year, period_idx
         """

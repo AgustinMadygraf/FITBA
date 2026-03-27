@@ -6,6 +6,14 @@ from pathlib import Path
 MAX_SPEED_BAGS_PER_MINUTE = 100.0
 SAMPLE_MINUTES = 5.0
 MAX_UNITS_PER_SAMPLE = MAX_SPEED_BAGS_PER_MINUTE * SAMPLE_MINUTES
+WORK_HOURS_PER_DAY = 8.0
+DAY_HOURS = 24.0
+WORKDAY_RATIO = WORK_HOURS_PER_DAY / DAY_HOURS
+WORK_DAYS_PER_WEEK = 4.0
+WEEK_DAYS = 7.0
+WORKWEEK_RATIO = WORK_DAYS_PER_WEEK / WEEK_DAYS
+LIMIT_ANALYSIS_TO_2025_09_22 = True
+ANALYSIS_CUTOFF_UNIXTIME = 1756480500
 
 
 @dataclass(frozen=True)
@@ -20,6 +28,7 @@ class AppConfig:
     csv_out: str
     rebuild: bool
     monthly_report: bool
+    limit_analysis: bool
 
     @property
     def sql_path(self) -> Path:
@@ -38,7 +47,7 @@ def detect_default_sql_file() -> str:
     return str(candidates[0])
 
 
-def load_default_config() -> AppConfig:
+def load_default_config(limit_analysis_override: bool | None = None) -> AppConfig:
     return AppConfig(
         sql_file=detect_default_sql_file(),
         db_file="data/intervalproduction.db",
@@ -50,4 +59,9 @@ def load_default_config() -> AppConfig:
         csv_out="",
         rebuild=False,
         monthly_report=True,
+        limit_analysis=(
+            LIMIT_ANALYSIS_TO_2025_09_22
+            if limit_analysis_override is None
+            else limit_analysis_override
+        ),
     )

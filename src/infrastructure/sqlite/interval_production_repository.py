@@ -19,8 +19,9 @@ from src.use_cases.period_services import compare_two_periods
 
 
 class SqliteIntervalProductionRepository:
-    def __init__(self, db_path: Path) -> None:
+    def __init__(self, db_path: Path, limit_analysis: bool) -> None:
         self.db_path = db_path
+        self.limit_analysis = limit_analysis
 
     @staticmethod
     def detect_default_sql_file() -> str:
@@ -30,12 +31,12 @@ class SqliteIntervalProductionRepository:
         with sqlite3.connect(self.db_path) as conn:
             imported = import_sql_dump(sql_path, conn, rebuild=rebuild)
             sampling_seconds = estimate_sampling_seconds(conn)
-            create_monthly_coverage_view(conn, sampling_seconds)
+            create_monthly_coverage_view(conn, sampling_seconds, self.limit_analysis)
             return imported
 
     def period_summary(self, granularity: str) -> list[PeriodSummary]:
         with sqlite3.connect(self.db_path) as conn:
-            return period_summary(conn, granularity)
+            return period_summary(conn, granularity, self.limit_analysis)
 
     def monthly_coverage_rows(self) -> list[MonthlyCoverageRow]:
         with sqlite3.connect(self.db_path) as conn:
