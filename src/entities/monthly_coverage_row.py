@@ -8,6 +8,7 @@ class MonthlyCoverageRow:
     month_year: str
     horas_en_marcha: str
     horas_medidas: str
+    performance: str
     dispo_ajustado_4d: str
     horas_planificadas: str
     horas_totales: str

@@ -3,7 +3,9 @@ from __future__ import annotations
 from dataclasses import dataclass
 from pathlib import Path
 
-from src.infrastructure.sqlite.interval_production_repository import SqliteIntervalProductionRepository
+MAX_SPEED_BAGS_PER_MINUTE = 100.0
+SAMPLE_MINUTES = 5.0
+MAX_UNITS_PER_SAMPLE = MAX_SPEED_BAGS_PER_MINUTE * SAMPLE_MINUTES
 
 
 @dataclass(frozen=True)
@@ -28,9 +30,17 @@ class AppConfig:
         return Path(self.db_file)
 
 
+def detect_default_sql_file() -> str:
+    data_dir = Path("data")
+    candidates = sorted(data_dir.glob("intervalproduction*.sql"))
+    if not candidates:
+        return str(data_dir / "intervalproduction (6).sql")
+    return str(candidates[0])
+
+
 def load_default_config() -> AppConfig:
     return AppConfig(
-        sql_file=SqliteIntervalProductionRepository.detect_default_sql_file(),
+        sql_file=detect_default_sql_file(),
         db_file="data/intervalproduction.db",
         granularity="quarter",
         base="",

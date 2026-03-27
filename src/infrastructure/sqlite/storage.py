@@ -9,6 +9,7 @@ from pathlib import Path
 
 from src.entities.monthly_coverage_row import MonthlyCoverageRow
 from src.entities.period_summary import PeriodSummary
+from src.infrastructure.settings.config import MAX_UNITS_PER_SAMPLE
 from src.use_cases.period_services import format_period
 
 
@@ -164,6 +165,7 @@ def create_monthly_coverage_view(conn: sqlite3.Connection, sampling_seconds: int
             SELECT
                 strftime('%Y-%m', datetime(unixtime, 'unixepoch')) AS month_year,
                 COUNT(DISTINCT unixtime) AS measured_points,
+                SUM(COALESCE(HR_COUNTER1, 0)) AS produced_units,
                 COUNT(
                     DISTINCT CASE
                         WHEN COALESCE(HR_COUNTER1, 0) > 0 OR COALESCE(HR_COUNTER2, 0) > 0
@@ -177,6 +179,8 @@ def create_monthly_coverage_view(conn: sqlite3.Connection, sampling_seconds: int
         monthly_hours AS (
             SELECT
                 month_year,
+                produced_units,
+                running_points,
                 ROUND((running_points * {sampling_seconds}) / 3600.0, 2) AS horas_en_marcha,
                 ROUND((measured_points * {sampling_seconds}) / 3600.0, 2) AS horas_medidas,
                 ROUND((julianday(month_year || '-01', '+1 month') - julianday(month_year || '-01')) * 24.0, 2) AS horas_totales
@@ -186,6 +190,14 @@ def create_monthly_coverage_view(conn: sqlite3.Connection, sampling_seconds: int
             month_year,
             horas_en_marcha,
             horas_medidas,
+            ROUND(
+                CASE
+                    WHEN running_points > 0
+                    THEN (produced_units * 100.0) / (running_points * {MAX_UNITS_PER_SAMPLE})
+                    ELSE NULL
+                END,
+                2
+            ) AS performance,
             ROUND(horas_totales * (4.0 / 7.0) * (1.0 / 3.0), 2) AS horas_planificadas,
             ROUND(
                 CASE
@@ -218,6 +230,7 @@ def monthly_coverage_rows(conn: sqlite3.Connection) -> list[MonthlyCoverageRow]:
             month_year,
             horas_en_marcha,
             horas_medidas,
+            performance,
             dispo_ajustado_4d,
             horas_planificadas,
             horas_totales,
@@ -242,10 +255,11 @@ def monthly_coverage_rows(conn: sqlite3.Connection) -> list[MonthlyCoverageRow]:
             month_year=row[0],
             horas_en_marcha=fmt_hours(row[1]),
             horas_medidas=fmt_hours(row[2]),
-            dispo_ajustado_4d=fmt_pct(row[3]),
-            horas_planificadas=fmt_hours(row[4]),
-            horas_totales=fmt_hours(row[5]),
-            porcentaje_cubierto=fmt_pct(row[6]),
+            performance="N/A",
+            dispo_ajustado_4d=fmt_pct(row[4]),
+            horas_planificadas=fmt_hours(row[5]),
+            horas_totales=fmt_hours(row[6]),
+            porcentaje_cubierto=fmt_pct(row[7]),
         )
         for row in rows
     ]

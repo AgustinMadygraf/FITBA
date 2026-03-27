@@ -1,8 +1,10 @@
 import sqlite3
 import sys
 
+from src.infrastructure.settings.config import MAX_UNITS_PER_SAMPLE
 from src.infrastructure.sqlite.interval_production_repository import SqliteIntervalProductionRepository
 from src.infrastructure.settings.config import load_default_config
+from src.interface_adapters.presenters.monthly_report_presenter import MonthlyReportPresenter
 from src.interface_adapters.controllers.report_controller import ReportController
 from src.interface_adapters.presenters.table_presenter import TablePresenter
 
@@ -13,6 +15,7 @@ def main() -> None:
         repository = SqliteIntervalProductionRepository(config.db_path)
         controller = ReportController(repository)
         presenter = TablePresenter()
+        monthly_report_presenter = MonthlyReportPresenter(MAX_UNITS_PER_SAMPLE)
 
         result = controller.run(
             sql_path=config.sql_path,
@@ -66,21 +69,7 @@ def main() -> None:
 
         if result.monthly is not None:
             print("\nVista mensual: vw_monthly_coverage")
-            presenter.present(
-                [row.to_row() for row in result.monthly],
-                [
-                    "month_year",
-                    "horas_en_marcha",
-                    "horas_medidas",
-                    "dispo_ajustado_4d",
-                    "horas_planificadas",
-                    "horas_totales",
-                    "porcentaje_cubierto",
-                ],
-            )
-            print(
-                "\nFormula dispo_ajustado_4d: (horas_en_marcha / (horas_medidas * (1/3) * (4/7))) * 100."
-            )
+            monthly_report_presenter.present([row.to_row() for row in result.monthly])
     except (FileNotFoundError, ValueError, RuntimeError, sqlite3.Error) as exc:
         print(f"Error: {exc}", file=sys.stderr)
         raise SystemExit(1) from exc
