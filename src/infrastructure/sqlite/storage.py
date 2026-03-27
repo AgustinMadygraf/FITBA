@@ -181,7 +181,13 @@ def create_monthly_coverage_view(
             SELECT
                 strftime('%Y-%m', datetime(unixtime, 'unixepoch')) AS month_year,
                 COUNT(*) AS measured_points,
-                SUM(COALESCE(HR_COUNTER1, 0)) AS produced_units,
+                SUM(
+                    CASE
+                        WHEN COALESCE(HR_COUNTER1, 0) > 150
+                        THEN COALESCE(HR_COUNTER1, 0)
+                        ELSE 0
+                    END
+                ) AS produced_units_marcha,
                 SUM(
                     CASE
                         WHEN COALESCE(HR_COUNTER1, 0) > 150
@@ -196,7 +202,7 @@ def create_monthly_coverage_view(
         monthly_hours AS (
             SELECT
                 month_year,
-                produced_units,
+                produced_units_marcha,
                 marcha_points,
                 ROUND((marcha_points * {sampling_seconds}) / 3600.0, 2) AS horas_en_marcha,
                 ROUND((measured_points * {sampling_seconds}) / 3600.0, 2) AS horas_medidas,
@@ -211,7 +217,7 @@ def create_monthly_coverage_view(
             ROUND(
                 CASE
                     WHEN marcha_points > 0
-                    THEN (produced_units * 100.0) / (marcha_points * {MAX_UNITS_PER_SAMPLE})
+                    THEN (produced_units_marcha * 100.0) / (marcha_points * {MAX_UNITS_PER_SAMPLE})
                     ELSE NULL
                 END,
                 2
@@ -275,7 +281,7 @@ def monthly_coverage_rows(conn: sqlite3.Connection) -> list[MonthlyCoverageRow]:
             horas_en_marcha=fmt_hours(row[1]),
             horas_calendario_medidas=fmt_hours(row[2]),
             horas_planificadas_medidas=fmt_hours(row[3]),
-            performance="N/A",
+            performance=fmt_pct(row[4]),
             dispo_ajustado_4d=fmt_pct(row[5]),
             horas_planificadas_calendario=fmt_hours(row[6]),
             horas_totales_calendario=fmt_hours(row[7]),
