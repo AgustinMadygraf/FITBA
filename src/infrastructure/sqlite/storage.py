@@ -217,6 +217,7 @@ def create_monthly_coverage_view(
             ROUND(
                 CASE
                     WHEN marcha_points > 0
+                    AND ((produced_units_marcha * 100.0) / (marcha_points * {MAX_UNITS_PER_SAMPLE})) <= 100.0
                     THEN (produced_units_marcha * 100.0) / (marcha_points * {MAX_UNITS_PER_SAMPLE})
                     ELSE NULL
                 END,

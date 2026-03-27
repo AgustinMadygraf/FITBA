@@ -35,7 +35,7 @@ class MonthlyReportPresenter:
         return [
             (
                 "Formula performance: "
-                f"(SUM(HR_COUNTER1) / (muestras_marcha * {self.max_units_per_sample:.0f})) * 100."
+                f"Si (SUM(HR_COUNTER1) / (muestras_marcha * {self.max_units_per_sample:.0f})) * 100 > 100, entonces NaN. En caso contrario, se muestra el valor calculado."
             ),
             f"Formula {self.dispo_ajustado_label()}: "
             f"(horas_en_marcha / (horas_calendario_medidas * ({WORK_HOURS_PER_DAY:g}/{DAY_HOURS:g}) * ({WORK_DAYS_PER_WEEK:g}/{WEEK_DAYS:g}))) * 100.",
@@ -55,7 +55,7 @@ class MonthlyReportPresenter:
 
     @staticmethod
     def _parse_pct(value: object) -> float | None:
-        if not isinstance(value, str) or value in {"N/A", "S/D"} or not value.endswith(" %"):
+        if not isinstance(value, str) or value in {"N/A", "S/D", "NaN %"} or not value.endswith(" %"):
             return None
         return float(value[:-2].replace(",", "").strip())
 

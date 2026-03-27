@@ -9,7 +9,7 @@ MAX_UNITS_PER_SAMPLE = MAX_SPEED_BAGS_PER_MINUTE * SAMPLE_MINUTES
 WORK_HOURS_PER_DAY = 8.0
 DAY_HOURS = 24.0
 WORKDAY_RATIO = WORK_HOURS_PER_DAY / DAY_HOURS
-WORK_DAYS_PER_WEEK = 5.0
+WORK_DAYS_PER_WEEK = 4.0
 WEEK_DAYS = 7.0
 WORKWEEK_RATIO = WORK_DAYS_PER_WEEK / WEEK_DAYS
 LIMIT_ANALYSIS_TO_2025_09_22 = True
@@ -29,6 +29,7 @@ class AppConfig:
     rebuild: bool
     monthly_report: bool
     limit_analysis: bool
+    dashboard: bool
 
     @property
     def sql_path(self) -> Path:
@@ -47,7 +48,10 @@ def detect_default_sql_file() -> str:
     return str(candidates[0])
 
 
-def load_default_config(limit_analysis_override: bool | None = None) -> AppConfig:
+def load_default_config(
+    limit_analysis_override: bool | None = None,
+    dashboard_override: bool | None = None,
+) -> AppConfig:
     return AppConfig(
         sql_file=detect_default_sql_file(),
         db_file="data/intervalproduction.db",
@@ -64,4 +68,5 @@ def load_default_config(limit_analysis_override: bool | None = None) -> AppConfi
             if limit_analysis_override is None
             else limit_analysis_override
         ),
+        dashboard=False if dashboard_override is None else dashboard_override,
     )
